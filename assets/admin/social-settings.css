@@ -1,0 +1,13 @@
+.form-table th {
+	width: 200px;
+}
+.card {
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	padding: 20px;
+	margin: 20px 0;
+}
+.card h2, .card h3 {
+	margin-top: 0;
+}

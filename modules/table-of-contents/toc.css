@@ -1,0 +1,134 @@
+/* Astute SEO Toolkit — Table of Contents */
+
+.astute-toc {
+	/* Follows the theme's accent (Kadence palette, then block-theme presets); themes can override these. */
+	--astute-toc-accent: var(--global-palette1, var(--wp--preset--color--primary, #2271b1));
+	--astute-toc-accent-hover: var(--global-palette2, var(--astute-toc-accent));
+	--astute-toc-ink: var(--global-palette3, #1d2327);
+	background: #f8f9fa;
+	background: color-mix(in srgb, var(--astute-toc-accent) 5%, #fff);
+	border: 1px solid #dcdcde;
+	border: 1px solid color-mix(in srgb, var(--astute-toc-accent) 18%, #fff);
+	border-left: 4px solid var(--astute-toc-accent);
+	border-radius: 3px;
+	padding: 1em 1.25em 1em 1.1em;
+	margin: 1.5em 0 2em;
+	max-width: 480px;
+	font-size: 0.93em;
+	line-height: 1.5;
+}
+
+/* ── Title ─────────────────────────────────────────────────────────────────── */
+
+.astute-toc__title {
+	font-weight: 700;
+	font-size: 0.88em;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--astute-toc-ink);
+	margin: 0 0 0.6em;
+	padding: 0;
+	display: block;
+}
+
+/* ── Collapsible (<details>/<summary>) ──────────────────────────────────────── */
+
+.astute-toc details {
+	/* Reset browser default margin */
+	margin: 0;
+}
+
+.astute-toc summary.astute-toc__title {
+	cursor: pointer;
+	list-style: none; /* Firefox */
+	user-select: none;
+	margin-bottom: 0;
+}
+
+/* Hide default disclosure triangle */
+.astute-toc summary.astute-toc__title::-webkit-details-marker {
+	display: none;
+}
+
+.astute-toc summary.astute-toc__title::after {
+	content: " \25BC"; /* ▼ */
+	font-size: 0.65em;
+	opacity: 0.55;
+	vertical-align: middle;
+}
+
+.astute-toc details[open] summary.astute-toc__title::after {
+	content: " \25B2"; /* ▲ */
+}
+
+.astute-toc details[open] .astute-toc__list {
+	margin-top: 0.6em;
+}
+
+/* ── List ───────────────────────────────────────────────────────────────────── */
+
+.astute-toc__list {
+	margin: 0;
+	padding: 0 0 0 1.3em;
+	list-style: decimal;
+}
+
+.astute-toc__item {
+	margin: 0.22em 0;
+	line-height: 1.4;
+}
+
+/* Indentation for sub-levels via depth classes */
+.astute-toc__item--depth-1 {
+	padding-left: 1.1em;
+	list-style-type: lower-alpha;
+}
+
+.astute-toc__item--depth-2 {
+	padding-left: 2.2em;
+	list-style-type: lower-roman;
+}
+
+/* ── Links ──────────────────────────────────────────────────────────────────── */
+
+.astute-toc__item::marker {
+	color: var(--astute-toc-accent);
+	font-weight: 600;
+}
+
+.astute-toc__link {
+	color: var(--astute-toc-accent);
+	text-decoration: none;
+}
+
+.astute-toc__link:hover,
+.astute-toc__link:focus {
+	color: var(--astute-toc-accent-hover);
+	text-decoration: underline;
+}
+
+/* ── Sidebar widget context ─────────────────────────────────────────────────── */
+
+.widget .astute-toc,
+.sidebar .astute-toc {
+	max-width: 100%;
+	margin: 0 0 1em;
+	font-size: 0.88em;
+}
+
+/* ── Sticky sidebar widget ─────────────────────────────────────────────────── */
+
+.astute-toc-sticky .astute-toc {
+	margin: 0;
+	max-width: none;
+}
+
+.astute-toc-sticky .astute-toc__link.is-active {
+	font-weight: 700;
+	text-decoration: none;
+	color: inherit;
+}
+
+.astute-toc-sticky .astute-toc__item:has(.is-active)::marker {
+	font-weight: 700;
+}
