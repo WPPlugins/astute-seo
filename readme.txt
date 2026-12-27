@@ -4,7 +4,7 @@ Tags: seo, xml sitemap, schema, redirects, meta description
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.1.0
+Stable tag: 0.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -114,6 +114,11 @@ Astute Pro already includes everything in Astute SEO, so Astute SEO stands down 
 4. The 404 monitor: broken addresses visitors hit, with a one-click redirect for each.
 
 == Changelog ==
+
+= 0.1.1 =
+* Fixed: a redirect now applies only to the exact address in the rule, not to addresses that rule merely contains.
+* Fixed: a rule typed without a trailing slash, or as a full address, now works.
+* Fixed: redirects to another domain now go there.
 
 = 0.1.0 =
 * First release.

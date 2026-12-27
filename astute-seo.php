@@ -3,7 +3,7 @@
  * Plugin Name:       Astute SEO – Meta Tags, XML Sitemap, Schema & 301 Redirects
  * Plugin URI:        https://writeandgrow.com/astute-seo/
  * Description:       Light SEO for WordPress: SEO titles and descriptions, social previews, XML sitemaps, IndexNow, schema, redirects, a 404 monitor and content checks, with settings imported from Yoast, Rank Math or All in One SEO.
- * Version:           0.1.0
+ * Version:           0.1.1
  * Requires at least: 6.9
  * Requires PHP:      7.4
  * Author:            Write & Grow
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ASTSEO_VERSION', '0.1.0' );
+define( 'ASTSEO_VERSION', '0.1.1' );
 define( 'ASTSEO_FILE', __FILE__ );
 define( 'ASTSEO_DIR', __DIR__ );
 

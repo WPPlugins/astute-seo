@@ -37,14 +37,6 @@ add_action(
 			}
 		}
 
-		$info = astseo_parse_type_and_slug_from_uri();
-		$type = $info['type'];
-		$slug = $info['slug'];
-
-		if ( ! $slug ) {
-			return;
-		}
-
 		// Every redirect this plugin serves lives here, whatever its type —
 		// categories, posts and arbitrary paths alike. The name is historical: it
 		// began as a category-only feature. A table called `astute_redirects` also
@@ -69,38 +61,80 @@ add_action(
 			return;
 		}
 
-		// Try multiple matching strategies.
-		$row_cache_key = 'redirect_row_' . md5( $type . '|' . $slug );
+		// Narrow the rules by the last part of the address, then compare whole addresses.
+		$home    = home_url( '/' );
+		$uri     = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+		$request = astseo_redirect_address_parts( $uri, $home );
+		if ( null === $request || ( '' === $request['path'] && '' === $request['query'] ) || preg_match( '#(^|/)(xmlrpc|wp-cron)\.php$#', $request['path'] ) ) {
+			return;
+		}
+		$slug = $request['path'];
+
+		$row_cache_key = 'redirect_row_' . md5( $uri );
 		$row           = wp_cache_get( $row_cache_key, $cache_group );
 		if ( false === $row ) {
-			$row = null;
-
-			// Strategy 1: Exact match with type and slug.
-			if ( $type ) {
-				$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$table}` WHERE type = %s AND old_slug = %s", $type, $slug ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery
+			$row  = null;
+			$last = basename( preg_replace( '#/page/\d+$#', '', $request['path'] ) );
+			if ( '' === $last ) {
+				$last = $request['query'];
 			}
-
-			// Strategy 2: Exact match without type.
-			if ( ! $row ) {
-				$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$table}` WHERE old_slug = %s", $slug ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery
-			}
-
-			// Strategy 3: Match full URL path (for 301 redirects with full URLs).
-			if ( ! $row ) {
-				$full_path = '/' . ( $type ? $type . '/' : '' ) . $slug . '/';
-				$row       = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$table}` WHERE old_slug LIKE %s", '%' . $full_path . '%' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery
-			}
-
-			// Strategy 4: Match any part of the URL (for complex 301 redirects).
-			if ( ! $row ) {
-				$current_url = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
-				$row         = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$table}` WHERE old_slug LIKE %s", '%' . $current_url . '%' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery
+			$plain      = '%' . $wpdb->esc_like( $last ) . '%';
+			$encoded    = '%' . $wpdb->esc_like( rawurlencode( $last ) ) . '%';
+			$candidates = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$table}` WHERE old_slug LIKE %s OR old_slug LIKE %s ORDER BY id", $plain, $encoded ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery
+			$best       = 0;
+			foreach ( (array) $candidates as $candidate ) {
+				$score = astseo_redirect_match( $candidate->old_slug, $candidate->type, $uri, $home );
+				if ( $score > $best ) {
+					$best = $score;
+					$row  = $candidate;
+				}
 			}
 
 			wp_cache_set( $row_cache_key, $row, $cache_group, MINUTE_IN_SECONDS );
 		}
 
 		if ( $row ) {
+			// Use get_term_link or get_permalink based on type.
+			if ( 'category' === $row->type || 'post_tag' === $row->type ) {
+				// Get term by slug to get the proper term link.
+				$term = get_term_by( 'slug', $row->new_slug, $row->type );
+				if ( $term && ! is_wp_error( $term ) ) {
+					$redirect_url = get_term_link( $term );
+				} elseif ( 'category' === $row->type ) {
+					$redirect_url = home_url( '/category/' . $row->new_slug . '/' );
+				} else {
+					$redirect_url = home_url( '/' . $row->type . '/' . $row->new_slug . '/' );
+				}
+			} else {
+				// Handle 301 redirects (post, page, other).
+				$new_slug = $row->new_slug;
+
+				// If it's a full URL, use it directly.
+				if ( filter_var( $new_slug, FILTER_VALIDATE_URL ) ) {
+					$redirect_url = $new_slug;
+				} elseif ( 0 === strpos( $new_slug, '/' ) ) {
+					$redirect_url = home_url( $new_slug );
+				} else {
+					// Try to find a post/page by slug.
+					$post = get_page_by_path( $new_slug, OBJECT, array( 'post', 'page' ) );
+					if ( $post ) {
+						$redirect_url = get_permalink( $post->ID );
+					} else {
+						// Fallback: construct URL.
+						$redirect_url = home_url( '/' . $new_slug . '/' );
+					}
+				}
+			}
+
+			if ( is_wp_error( $redirect_url ) || empty( $redirect_url ) ) {
+				return;
+			}
+			// A rule that leads back to the same address would loop.
+			$target = astseo_redirect_address_parts( $redirect_url, $home );
+			if ( $target === $request ) {
+				return;
+			}
+
 			// Update metadata and invalidate cache to keep future lookups fresh.
 			$wpdb->update( $table, array( 'last_accessed' => current_time( 'mysql' ) ), array( 'id' => $row->id ), array( '%s' ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Updating custom redirect metadata
 			$wpdb->query( $wpdb->prepare( "UPDATE `{$table}` SET hit_count = hit_count + 1 WHERE id = %d", $row->id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery -- Incrementing cached redirect hit counter
@@ -148,114 +182,91 @@ add_action(
 				)
 			);
 
-			// Use get_term_link or get_permalink based on type.
-			if ( 'category' === $row->type || 'post_tag' === $row->type ) {
-				// Get term by slug to get the proper term link.
-				$term = get_term_by( 'slug', $row->new_slug, $row->type );
-				if ( $term && ! is_wp_error( $term ) ) {
-					$redirect_url = get_term_link( $term );
-				} elseif ( 'category' === $row->type ) {
-					$redirect_url = home_url( '/category/' . $row->new_slug . '/' );
-				} else {
-					$redirect_url = home_url( '/' . $row->type . '/' . $row->new_slug . '/' );
-				}
-			} else {
-				// Handle 301 redirects (post, page, other).
-				$new_slug = $row->new_slug;
-
-				// If it's a full URL, use it directly.
-				if ( filter_var( $new_slug, FILTER_VALIDATE_URL ) ) {
-					$redirect_url = $new_slug;
-				} elseif ( 0 === strpos( $new_slug, '/' ) ) {
-					$redirect_url = home_url( $new_slug );
-				} else {
-					// Try to find a post/page by slug.
-					$post = get_page_by_path( $new_slug, OBJECT, array( 'post', 'page' ) );
-					if ( $post ) {
-						$redirect_url = get_permalink( $post->ID );
-					} else {
-						// Fallback: construct URL.
-						$redirect_url = home_url( '/' . $new_slug . '/' );
+			// The site owner chose this target, so another domain is allowed for this one redirect.
+			$target_host = wp_parse_url( $redirect_url, PHP_URL_HOST );
+			if ( $target_host ) {
+				add_filter(
+					'allowed_redirect_hosts',
+					static function ( $hosts ) use ( $target_host ) {
+						$hosts[] = $target_host;
+						return $hosts;
 					}
-				}
+				);
 			}
-
-			if ( ! is_wp_error( $redirect_url ) && ! empty( $redirect_url ) ) {
-				wp_safe_redirect( $redirect_url, 301 );
-				exit;
-			}
+			wp_safe_redirect( $redirect_url, 301 );
+			exit;
 		}
 	}
 );
 
 
 /**
- * Parses the content type and slug from the current request URI.
+ * Splits an address (a full URL, a path or a bare slug) into the parts rules are compared on.
  *
- * @since 1.0.0
- * @return array{type: string, slug: string}
+ * @param string $address  Address as saved in a rule, or requested by a visitor.
+ * @param string $home_url The site's home address.
+ * @return array{path: string, query: string}|null Null for an address on another domain.
  */
-function astseo_parse_type_and_slug_from_uri() {
-	$site_path       = trim( (string) wp_parse_url( home_url(), PHP_URL_PATH ), '/' );
-	$request_uri_raw = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
-	$request_uri     = trim( (string) wp_parse_url( $request_uri_raw, PHP_URL_PATH ), '/' );
+function astseo_redirect_address_parts( $address, $home_url ) {
+	$address = trim( (string) $address );
+	$bare    = static function ( $host ) {
+		return preg_replace( '/^www\./', '', strtolower( (string) $host ) );
+	};
 
-	// Remove base path if site is in subdirectory.
-	if ( ! empty( $site_path ) && strpos( $request_uri, $site_path ) === 0 ) {
-		$request_uri = trim( substr( $request_uri, strlen( $site_path ) ), '/' );
-	}
-
-	// Skip if this looks like an admin or system URL.
-	if ( strpos( $request_uri, 'wp-admin' ) !== false ||
-		strpos( $request_uri, 'wp-login' ) !== false ||
-		strpos( $request_uri, 'wp-cron' ) !== false ||
-		strpos( $request_uri, 'xmlrpc' ) !== false ) {
-		return array(
-			'type' => '',
-			'slug' => '',
-		);
-	}
-
-	$parts = explode( '/', $request_uri );
-
-	// Handle category URLs like /category/slug/.
-	if ( count( $parts ) >= 2 && 'category' === $parts[0] ) {
-		$slug = $parts[1] ?? '';
-		// Only process if slug is not empty and doesn't contain special characters.
-		if ( ! empty( $slug ) && preg_match( '/^[a-zA-Z0-9-_]+$/', $slug ) ) {
-			return array(
-				'type' => 'category',
-				'slug' => $slug,
-			);
+	if ( preg_match( '#^(https?:)?//#i', $address ) ) {
+		if ( $bare( wp_parse_url( $address, PHP_URL_HOST ) ) !== $bare( wp_parse_url( $home_url, PHP_URL_HOST ) ) ) {
+			return null;
 		}
+		$address = (string) wp_parse_url( $address, PHP_URL_PATH ) . '?' . (string) wp_parse_url( $address, PHP_URL_QUERY );
 	}
 
-	// Handle single slug (could be category or other) — but be more restrictive.
-	if ( count( $parts ) === 1 ) {
-		$slug = $parts[0] ?? '';
-		// Only process if slug looks like a valid slug.
-		if ( ! empty( $slug ) && preg_match( '/^[a-zA-Z0-9-_]+$/', $slug ) && strlen( $slug ) > 1 ) {
-			return array(
-				'type' => '',
-				'slug' => $slug,
-			);
-		}
-	}
+	$address = explode( '#', $address )[0];
+	$pieces  = explode( '?', $address, 2 );
+	$path    = trim( rawurldecode( $pieces[0] ), '/' );
 
-	// Handle multi-part URLs for 301 redirects (e.g., /old-page/subpage).
-	if ( count( $parts ) > 1 ) {
-		$slug = implode( '/', $parts );
-		// Check if this looks like a valid path.
-		if ( ! empty( $slug ) && preg_match( '/^[a-zA-Z0-9-_\/]+$/', $slug ) ) {
-			return array(
-				'type' => 'other',
-				'slug' => $slug,
-			);
-		}
+	// A site installed in a folder: rules may be saved with or without it.
+	$folder = trim( (string) wp_parse_url( $home_url, PHP_URL_PATH ), '/' );
+	if ( '' !== $folder && 0 === strpos( $path . '/', $folder . '/' ) ) {
+		$path = trim( substr( $path, strlen( $folder ) ), '/' );
 	}
 
 	return array(
-		'type' => '',
-		'slug' => '',
+		'path'  => strtolower( $path ),
+		'query' => isset( $pieces[1] ) ? $pieces[1] : '',
 	);
+}
+
+/**
+ * How well a saved rule matches a requested address. The whole address has to
+ * match: a rule never applies to an address it only contains.
+ *
+ * @param string $rule     The rule's old address.
+ * @param string $type     The rule's type (post, page, category, other).
+ * @param string $request  Requested address, path and query.
+ * @param string $home_url The site's home address.
+ * @return int 0 for no match, 1 for the same path, 2 for the same path and query.
+ */
+function astseo_redirect_match( $rule, $type, $request, $home_url ) {
+	$old = astseo_redirect_address_parts( $rule, $home_url );
+	$new = astseo_redirect_address_parts( $request, $home_url );
+
+	if ( null === $old || null === $new || ( '' === $old['path'] && '' === $old['query'] ) ) {
+		return 0;
+	}
+
+	if ( '' !== $old['query'] ) {
+		return ( $old['path'] === $new['path'] && $old['query'] === $new['query'] ) ? 2 : 0;
+	}
+
+	if ( $old['path'] === $new['path'] ) {
+		return 1;
+	}
+
+	// A category saved by its slug also covers its archive address and later pages.
+	if ( 'category' === $type && false === strpos( $old['path'], '/' )
+		&& preg_match( '#^category/' . preg_quote( $old['path'], '#' ) . '(/page/\d+)?$#', $new['path'] ) ) {
+		return 1;
+	}
+
+	return 0;
 }
